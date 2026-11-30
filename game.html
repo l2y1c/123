@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>糊塗塌克接接樂</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    html, body {
+      width: 100%; height: 100%;
+      overflow: hidden;
+      touch-action: none;
+      font-family: 'Arial Rounded MT Bold', 'Microsoft JhengHei', sans-serif;
+      user-select: none;
+      background: #87ceeb;
+    }
+
+    #gameCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: none;
+    }
+
+    /* ── HUD ── */
+    #hud {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      padding: 10px 16px;
+      background: rgba(255,255,255,0.80);
+      backdrop-filter: blur(6px);
+      border-radius: 0 0 20px 20px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+      z-index: 10;
+      max-width: 600px;
+      margin: 0 auto;
+    }
+    /* make it truly centered on wide screens */
+    #hudWrap {
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      display: flex; justify-content: center;
+      z-index: 10;
+    }
+
+    .hud-block { text-align: center; min-width: 60px; }
+    .hud-label { font-size: 11px; color: #666; letter-spacing: 1px; }
+    .hud-value { font-size: 26px; font-weight: 900; color: #333; line-height: 1.1; }
+    #levelValue { color: #2980b9; }
+
+    #hearts { font-size: 22px; letter-spacing: 3px; }
+
+    /* ── overlay screens ── */
+    .overlay {
+      position: fixed; inset: 0;
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      z-index: 20;
+      background: rgba(0,0,0,0.55);
+      backdrop-filter: blur(8px);
+    }
+    .overlay.hidden { display: none; }
+
+    .overlay-box {
+      background: #fff;
+      border-radius: 28px;
+      padding: 36px 44px;
+      text-align: center;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+      max-width: 340px;
+      width: 88%;
+      animation: popIn .3s cubic-bezier(.34,1.56,.64,1);
+    }
+    @keyframes popIn {
+      from { opacity:0; transform: scale(.7); }
+      to   { opacity:1; transform: scale(1); }
+    }
+
+    .overlay-box h1 { font-size: 38px; margin-bottom: 4px; }
+    .overlay-box .sub { font-size: 14px; color: #888; margin-bottom: 20px; line-height: 1.6; }
+    .overlay-box .final-score { font-size: 64px; font-weight: 900; color: #f39c12; line-height: 1; }
+    .overlay-box .final-label { font-size: 14px; color: #bbb; margin-bottom: 6px; }
+    .overlay-box .best { font-size: 14px; color: #888; margin-bottom: 24px; }
+
+    button.play-btn {
+      background: linear-gradient(135deg, #f39c12, #e67e22);
+      color: #fff; border: none;
+      border-radius: 50px;
+      font-size: 18px; font-weight: 800;
+      padding: 14px 44px;
+      cursor: pointer;
+      box-shadow: 0 6px 20px rgba(230,126,34,.4);
+      transition: transform .15s, box-shadow .15s;
+      letter-spacing: 1px;
+    }
+    button.play-btn:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(230,126,34,.5); }
+    button.play-btn:active { transform: translateY(0); }
+
+    /* ── floating +score ── */
+    .float-score {
+      position: fixed;
+      font-size: 28px; font-weight: 900;
+      text-shadow: 0 2px 6px rgba(0,0,0,.45);
+      pointer-events: none;
+      animation: floatUp .9s ease-out forwards;
+      z-index: 15;
+    }
+    @keyframes floatUp {
+      0%   { opacity:1; transform: translateY(0) scale(1.3); }
+      100% { opacity:0; transform: translateY(-80px) scale(.8); }
+    }
+
+    /* ── level-up badge ── */
+    #levelBadge {
+      position: fixed; left: 50%; top: 20%;
+      transform: translateX(-50%);
+      background: linear-gradient(135deg,#9b59b6,#6c3483);
+      color: #fff; font-size: 22px; font-weight: 900;
+      padding: 12px 32px; border-radius: 50px;
+      box-shadow: 0 8px 24px rgba(108,52,131,.4);
+      z-index: 16;
+      opacity: 0;
+      transition: opacity .2s;
+      pointer-events: none;
+    }
+    #levelBadge.show { opacity: 1; }
+  </style>
+</head>
+<body>
+
+<!-- HUD -->
+<div id="hudWrap">
+  <div id="hud">
+    <div class="hud-block">
+      <div class="hud-label">分數</div>
+      <div class="hud-value" id="scoreDisplay">0</div>
+    </div>
+    <div class="hud-block">
+      <div class="hud-label">生命</div>
+      <div id="hearts">❤️❤️❤️</div>
+    </div>
+    <div class="hud-block">
+      <div class="hud-label">等級</div>
+      <div class="hud-value" id="levelValue">1</div>
+    </div>
+  </div>
+</div>
+
+<!-- Canvas -->
+<canvas id="gameCanvas"></canvas>
+
+<!-- Level Up Badge -->
+<div id="levelBadge">🎉 Level Up!</div>
+
+<!-- Start screen -->
+<div class="overlay" id="startScreen">
+  <div class="overlay-box">
+    <h1>🐦 接接樂</h1>
+    <div class="sub">
+      用滑鼠或手指左右移動鳥巢<br>
+      接住掉落的糊塗塌克！<br><br>
+      漏接 3 次即遊戲結束<br>
+      每 5 分難度提升一級
+    </div>
+    <button class="play-btn" id="startBtn">🚀 開始遊戲</button>
+  </div>
+</div>
+
+<!-- Game Over screen -->
+<div class="overlay hidden" id="gameOverScreen">
+  <div class="overlay-box">
+    <h1>😢 遊戲結束</h1>
+    <div class="final-score" id="finalScore">0</div>
+    <div class="final-label">本局得分</div>
+    <div class="best" id="bestScore">最高紀錄：0</div>
+    <button class="play-btn" id="restartBtn">🔄 再玩一次</button>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════
+//  CONFIG
+// ═══════════════════════════════════════════════
+
+// Character config: points & speed multiplier
+// NOTE: w4 gives 3 pts (not shown in UI rules) and is 1.5× faster
+const CHAR_CONFIG = [
+  { src: 'assets/w1.png', points: 1, speedMul: 1.0  },   // w1
+  { src: 'assets/w2.png', points: 1, speedMul: 1.0  },   // w2
+  { src: 'assets/w3.png', points: 1, speedMul: 1.0  },   // w3
+  { src: 'assets/w4.png', points: 3, speedMul: 1.5  },   // w4 — fast + 3pts
+  { src: 'assets/w5.png', points: 1, speedMul: 1.0  },   // w5
+];
+
+const MISS_LIMIT      = 3;
+const SCORE_PER_LEVEL = 5;    // every 5 pts → level up
+
+// Difficulty table: { spawnMs, baseSpeed }
+// Level 1 = index 0, up to index MAX
+const LEVELS = [
+  { spawnMs: 1600, baseSpeed: 2.2 },   // lv1
+  { spawnMs: 1350, baseSpeed: 2.6 },   // lv2
+  { spawnMs: 1150, baseSpeed: 3.0 },   // lv3
+  { spawnMs:  950, baseSpeed: 3.5 },   // lv4
+  { spawnMs:  780, baseSpeed: 4.0 },   // lv5
+  { spawnMs:  620, baseSpeed: 4.6 },   // lv6
+  { spawnMs:  500, baseSpeed: 5.2 },   // lv7+
+];
+
+function getLevelConfig(level) {
+  return LEVELS[Math.min(level - 1, LEVELS.length - 1)];
+}
+
+// Faller size (px, logical)
+const FALLER_SIZE = 64;
+
+// Catcher proportions (logical)
+const CATCHER_W = 110;
+const CATCHER_H = 70;
+
+// ═══════════════════════════════════════════════
+//  CANVAS & SCALE
+// ═══════════════════════════════════════════════
+const canvas = document.getElementById('gameCanvas');
+const ctx    = canvas.getContext('2d');
+
+let W = 0, H = 0;   // logical px = physical px (we scale CSS only)
+
+function resizeCanvas() {
+  W = canvas.width  = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+}
+resizeCanvas();
+window.addEventListener('resize', () => { resizeCanvas(); });
+
+// ═══════════════════════════════════════════════
+//  IMAGE PRELOAD
+// ═══════════════════════════════════════════════
+let charImages = [];
+function preloadImages() {
+  return Promise.all(CHAR_CONFIG.map((cfg, i) => new Promise(resolve => {
+    const img = new Image();
+    img.onload  = () => { charImages[i] = img; resolve(); };
+    img.onerror = () => { charImages[i] = null; resolve(); };
+    img.src = cfg.src;
+  })));
+}
+
+// ═══════════════════════════════════════════════
+//  AUDIO (Web Audio API — no external files)
+// ═══════════════════════════════════════════════
+let audioCtx = null;
+function ensureAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+
+function playCatch() {
+  ensureAudio();
+  // "wow" - quick rising tone + reverb
+  [0, 100, 200].forEach(delay => {
+    setTimeout(() => {
+      const osc  = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.type = 'sine';
+      const t = audioCtx.currentTime;
+      osc.frequency.setValueAtTime(440 + delay * 2, t);
+      osc.frequency.exponentialRampToValueAtTime(880 + delay * 3, t + 0.12);
+      gain.gain.setValueAtTime(0.3, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+      osc.start(t); osc.stop(t + 0.25);
+    }, delay);
+  });
+}
+
+function playMiss() {
+  ensureAudio();
+  // "喔喔" — two descending tones
+  [0, 200].forEach((delay, i) => {
+    setTimeout(() => {
+      const osc  = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.type = 'sawtooth';
+      const t = audioCtx.currentTime;
+      osc.frequency.setValueAtTime(360 - i * 60, t);
+      osc.frequency.exponentialRampToValueAtTime(180 - i * 30, t + 0.3);
+      gain.gain.setValueAtTime(0.25, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      osc.start(t); osc.stop(t + 0.35);
+    }, delay);
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════
+let score      = 0;
+let miss       = 0;
+let level      = 1;
+let best       = parseInt(localStorage.getItem('catchBest') || '0');
+let isRunning  = false;
+let catcherX   = 0;   // center X
+let fallers    = [];
+let spawnTimer = null;
+let animId     = null;
+let lastLevelUpScore = 0;
+
+// ═══════════════════════════════════════════════
+//  GAME CONTROL
+// ═══════════════════════════════════════════════
+function startGame() {
+  score = 0; miss = 0; level = 1; lastLevelUpScore = 0;
+  fallers = [];
+  catcherX = W / 2;
+  isRunning = true;
+
+  updateHUD();
+  document.getElementById('startScreen').classList.add('hidden');
+  document.getElementById('gameOverScreen').classList.add('hidden');
+
+  cancelAnimationFrame(animId);
+  clearTimeout(spawnTimer);
+  scheduleNextSpawn();
+  loop();
+}
+
+function endGame() {
+  isRunning = false;
+  clearTimeout(spawnTimer);
+  cancelAnimationFrame(animId);
+
+  if (score > best) {
+    best = score;
+    localStorage.setItem('catchBest', best);
+  }
+
+  document.getElementById('finalScore').textContent = score;
+  document.getElementById('bestScore').textContent  = `最高紀錄：${best}`;
+  document.getElementById('gameOverScreen').classList.remove('hidden');
+}
+
+// ═══════════════════════════════════════════════
+//  LEVEL SYSTEM
+// ═══════════════════════════════════════════════
+function checkLevelUp() {
+  const newLevel = Math.floor(score / SCORE_PER_LEVEL) + 1;
+  if (newLevel > level) {
+    level = newLevel;
+    showLevelBadge();
+  }
+}
+
+let levelBadgeTimer = null;
+function showLevelBadge() {
+  const el = document.getElementById('levelBadge');
+  el.textContent = `🎉 Level ${level}!`;
+  el.classList.add('show');
+  clearTimeout(levelBadgeTimer);
+  levelBadgeTimer = setTimeout(() => el.classList.remove('show'), 1500);
+}
+
+// ═══════════════════════════════════════════════
+//  SPAWN
+// ═══════════════════════════════════════════════
+function scheduleNextSpawn() {
+  if (!isRunning) return;
+  const cfg = getLevelConfig(level);
+  spawnTimer = setTimeout(() => {
+    spawnFaller();
+    scheduleNextSpawn();
+  }, cfg.spawnMs);
+}
+
+function spawnFaller() {
+  const idx  = Math.floor(Math.random() * CHAR_CONFIG.length);
+  const cfg  = CHAR_CONFIG[idx];
+  const lvCfg= getLevelConfig(level);
+  const x    = FALLER_SIZE / 2 + Math.random() * (W - FALLER_SIZE);
+  fallers.push({
+    img:    charImages[idx],
+    x, y: -FALLER_SIZE,
+    w: FALLER_SIZE, h: FALLER_SIZE,
+    speed: lvCfg.baseSpeed * cfg.speedMul,
+    points: cfg.points,
+    idx,
+  });
+}
+
+// ═══════════════════════════════════════════════
+//  GAME LOOP
+// ═══════════════════════════════════════════════
+function loop() {
+  if (!isRunning) return;
+  animId = requestAnimationFrame(loop);
+  update();
+  render();
+}
+
+// catcher hitbox: top-center of nest
+function catcherTop()  { return H - CATCHER_H - 12; }
+function catcherLeft() { return catcherX - CATCHER_W / 2; }
+
+function update() {
+  const cTop  = catcherTop();
+  const cLeft = catcherLeft();
+
+  for (let i = fallers.length - 1; i >= 0; i--) {
+    const f = fallers[i];
+    f.y += f.speed;
+
+    // Hit ground → miss
+    if (f.y - f.h > H) {
+      fallers.splice(i, 1);
+      miss++;
+      playMiss();
+      updateHUD();
+      if (miss >= MISS_LIMIT) { endGame(); return; }
+      continue;
+    }
+
+    // Collision with catcher basket (bottom 60% of faller)
+    const fBottom = f.y + f.h * 0.6;
+    if (!f.caught &&
+        fBottom >= cTop &&
+        f.y     <= cTop + CATCHER_H &&
+        f.x + f.w * 0.8 >= cLeft &&
+        f.x + f.w * 0.2 <= cLeft + CATCHER_W) {
+      f.caught = true;
+      score += f.points;
+      playCatch();
+      checkLevelUp();
+      updateHUD();
+      showFloatScore(f.x + f.w / 2, cTop, f.points);
+      fallers.splice(i, 1);
+    }
+  }
+}
+
+// ═══════════════════════════════════════════════
+//  RENDER
+// ═══════════════════════════════════════════════
+function render() {
+  // Background
+  drawBackground();
+
+  // Fallers
+  for (const f of fallers) {
+    if (f.img) {
+      ctx.drawImage(f.img, f.x, f.y, f.w, f.h);
+    } else {
+      drawFallbackEmoji(f);
+    }
+  }
+
+  // Catcher
+  drawNest(catcherX, catcherTop() + CATCHER_H / 2);
+}
+
+function drawBackground() {
+  // Sky gradient
+  const sky = ctx.createLinearGradient(0, 0, 0, H * 0.72);
+  sky.addColorStop(0,   '#5baee8');
+  sky.addColorStop(0.5, '#87ceeb');
+  sky.addColorStop(1,   '#c8e8f5');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H * 0.72);
+
+  // Ground
+  const gnd = ctx.createLinearGradient(0, H * 0.72, 0, H);
+  gnd.addColorStop(0,   '#5aaa2e');
+  gnd.addColorStop(0.3, '#3d8a1a');
+  gnd.addColorStop(1,   '#2a6010');
+  ctx.fillStyle = gnd;
+  ctx.fillRect(0, H * 0.72, W, H * 0.28);
+
+  // Soft horizon line
+  ctx.strokeStyle = 'rgba(255,255,255,0.3)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.72);
+  ctx.lineTo(W, H * 0.72);
+  ctx.stroke();
+
+  // Clouds (static decorative)
+  drawCloud(W * 0.12, H * 0.10, 1.0);
+  drawCloud(W * 0.55, H * 0.06, 1.3);
+  drawCloud(W * 0.80, H * 0.14, 0.8);
+}
+
+function drawCloud(x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  const blobs = [[0,0,28],[22,-10,22],[44,0,28],[66,0,22],[11,10,30],[44,10,28]];
+  for (const [bx, by, r] of blobs) {
+    ctx.beginPath();
+    ctx.arc(bx, by, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ── Nest (catcher) ──────────────────────────────
+function drawNest(cx, cy) {
+  ctx.save();
+
+  const rX = CATCHER_W / 2;
+  const rY = CATCHER_H / 2.4;
+
+  // Drop shadow
+  ctx.shadowColor = 'rgba(0,0,0,0.3)';
+  ctx.shadowBlur  = 14;
+  ctx.shadowOffsetY = 4;
+
+  // Main nest body
+  const nestGrad = ctx.createRadialGradient(cx, cy - 8, 4, cx, cy, rX);
+  nestGrad.addColorStop(0, '#d4954a');
+  nestGrad.addColorStop(1, '#6b3a12');
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rX, rY, 0, 0, Math.PI * 2);
+  ctx.fillStyle = nestGrad;
+  ctx.fill();
+
+  ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+
+  // Inner bowl (dark hollow)
+  ctx.beginPath();
+  ctx.ellipse(cx, cy + 4, rX * 0.68, rY * 0.55, 0, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(60,25,5,0.5)';
+  ctx.fill();
+
+  // Straw / twig texture lines
+  const twigColors = ['#c8853a','#e0a05a','#b87030','#dfa060'];
+  for (let i = 0; i < 7; i++) {
+    const angle = -50 + i * 18;
+    const rad   = angle * Math.PI / 180;
+    const x1 = cx + Math.cos(rad + 0.4) * rX * 0.95;
+    const y1 = cy + Math.sin(rad + 0.4) * rY * 0.9;
+    const x2 = cx - Math.cos(rad - 0.4) * rX * 0.95;
+    const y2 = cy - Math.sin(rad - 0.4) * rY * 0.9;
+    ctx.strokeStyle = twigColors[i % twigColors.length];
+    ctx.lineWidth = 2.5;
+    ctx.globalAlpha = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(cx, cy - rY * 0.3, x2, y2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Rim highlight
+  ctx.strokeStyle = '#e8b060';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy - 2, rX, rY, 0, Math.PI * 1.1, Math.PI * 1.9);
+  ctx.stroke();
+
+  // Bird emoji label
+  ctx.shadowBlur = 0;
+  ctx.font = `bold 18px serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('🐦', cx, cy - 2);
+
+  ctx.restore();
+}
+
+function drawFallbackEmoji(f) {
+  const emojis = ['😊','😄','😁','😜','😎'];
+  ctx.save();
+  ctx.font = `${f.h}px serif`;
+  ctx.textBaseline = 'top';
+  ctx.fillText(emojis[f.idx % emojis.length], f.x, f.y);
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════
+//  HUD UPDATE
+// ═══════════════════════════════════════════════
+function updateHUD() {
+  document.getElementById('scoreDisplay').textContent = score;
+  document.getElementById('levelValue').textContent   = level;
+
+  const hearts = Array.from({ length: MISS_LIMIT }, (_, i) =>
+    i < MISS_LIMIT - miss ? '❤️' : '🖤'
+  ).join('');
+  document.getElementById('hearts').textContent = hearts;
+}
+
+// ═══════════════════════════════════════════════
+//  FLOAT SCORE LABEL
+// ═══════════════════════════════════════════════
+function showFloatScore(canvasX, canvasY, pts) {
+  const el = document.createElement('div');
+  el.className = 'float-score';
+  el.textContent = `+${pts}`;
+  const colors = { 1: '#2ecc71', 2: '#3498db', 3: '#e74c3c' };
+  el.style.color = colors[pts] || '#fff';
+  el.style.left  = (canvasX - 20) + 'px';
+  el.style.top   = (canvasY - 20) + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 950);
+}
+
+// ═══════════════════════════════════════════════
+//  INPUT
+// ═══════════════════════════════════════════════
+function setCatcher(clientX) {
+  const half = CATCHER_W / 2;
+  catcherX = Math.min(Math.max(clientX, half), W - half);
+}
+
+window.addEventListener('mousemove', e => { if (isRunning) setCatcher(e.clientX); });
+canvas.addEventListener('touchmove',  e => { e.preventDefault(); setCatcher(e.touches[0].clientX); }, { passive: false });
+canvas.addEventListener('touchstart', e => { e.preventDefault(); setCatcher(e.touches[0].clientX); }, { passive: false });
+
+// ═══════════════════════════════════════════════
+//  BUTTONS
+// ═══════════════════════════════════════════════
+document.getElementById('startBtn').addEventListener('click',   startGame);
+document.getElementById('restartBtn').addEventListener('click', startGame);
+
+// ═══════════════════════════════════════════════
+//  INIT
+// ═══════════════════════════════════════════════
+(async () => {
+  await preloadImages();
+  catcherX = W / 2;
+  // idle preview draw
+  render();
+})();
+</script>
+</body>
+</html>
